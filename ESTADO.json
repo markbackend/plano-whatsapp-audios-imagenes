@@ -1,0 +1,13 @@
+{
+  "estado": "listo",
+  "pruebas": "87 pasan, 0 fallan",
+  "resumen": "Asistente de WhatsApp (Cloud API de Meta) en Node 24 + TypeScript + Express 5: webhook con firma HMAC que encola en SQLite y responde 200 al instante; cola con dedupe, reintentos con espera creciente y Retry-After, orden por cliente, recuperación tras reinicio y limpieza; descarga de archivos en dos pasos con lista blanca de hosts, límites de tamaño, MIME, números mágicos y sha256; transcripción de audios (OpenAI) y visión de fotos y PDF (Claude) detrás de interfaces con versiones falsas; respuesta al cliente con lo entendido, derivación a una persona con resumen y aviso por WhatsApp; API de panel con clave. 'npm run demo' recorre todo sin internet en menos de 1 s. Probado también con instalación limpia (npm ci) y con el servidor real (8 pedidos).",
+  "pendiente": [
+    "No se probó contra Meta, OpenAI ni Anthropic reales (no hay cuentas ni claves): solo con falsos que imitan los formatos documentados.",
+    "Confirmar con una nota de voz real que OpenAI acepta ogg/opus (la doc lista ogg pero no nombra Opus).",
+    "Confirmar el formato del sha256 que manda Meta y que las URL de descarga caen en MEDIA_HOSTS.",
+    "El aviso al agente por WhatsApp necesita que esa persona haya escrito al número en las últimas 24 h; la plantilla aprobada para avisar fuera de esa ventana no está incluida.",
+    "El panel es una API (sin pantalla web); la pantalla se cotiza aparte.",
+    "Un solo proceso: para varios servidores hay que pasar la cola a Redis/BullMQ o PostgreSQL."
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "nombre": "Asistente de WhatsApp que entiende audios, fotos y documentos (IA + persona)",
+  "sirve_para": [
+    "Chatbot o atención por WhatsApp que acepta notas de voz en vez de pedir que escriban: las transcribe con IA",
+    "Leer comprobantes de pago, facturas, recetas o presupuestos que llegan en foto o PDF y sacar monto, fecha y número",
+    "Atención híbrida: la IA entiende y responde lo que entendió, una persona contesta con un resumen del chat",
+    "Webhook de la Cloud API de Meta con firma HMAC, cola con reintentos y sin duplicados",
+    "Descargar archivos de WhatsApp (URL que vence en 5 minutos) con límites de tamaño y tipo",
+    "Base para agregar respuestas automáticas con IA a preguntas frecuentes sobre audios e imágenes"
+  ],
+  "palabras_clave_workana": [
+    "whatsapp audios",
+    "transcribir audios whatsapp",
+    "notas de voz",
+    "whatsapp imagenes ia",
+    "leer comprobantes",
+    "vision ia",
+    "ocr comprobantes",
+    "asistente hibrido",
+    "whatsapp business api",
+    "whisper",
+    "openai",
+    "claude",
+    "node.js",
+    "typescript",
+    "express"
+  ],
+  "lenguaje": "Node.js 24 + TypeScript + Express 5",
+  "pruebas": "87 pasan, 0 fallan",
+  "horas_adaptar": "4-8",
+  "precio_sugerido_usd": "400-900"
+}

@@ -1,0 +1,25 @@
+# Dependencias
+node_modules/
+.venv/
+
+# Configuración con secretos
+.env
+.env.*
+!.env.example
+
+# Bases de datos y salidas
+datos/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+salidas/
+coverage/
+*.log
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

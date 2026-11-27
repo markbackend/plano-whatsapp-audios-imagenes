@@ -1,0 +1,106 @@
+# Lo que aprendí antes de programar este plano
+
+Fecha de la investigación: 27-nov-2026. Leído en la documentación oficial (las URL viejas redirigen a las nuevas:
+`docs.anthropic.com` → `platform.claude.com/docs`, `platform.openai.com/docs` → `developers.openai.com`).
+
+## 1. WhatsApp Cloud API (Meta): archivos que manda el cliente
+
+Fuentes:
+- Media: https://developers.facebook.com/docs/whatsapp/cloud-api/reference/media
+- Webhooks (montaje): https://developers.facebook.com/docs/whatsapp/cloud-api/guides/set-up-webhooks
+- Referencia de mensajes por tipo (audio, image, document, sticker, video):
+  https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/audio (y `/image`, `/document`, `/sticker`, `/video`)
+- Firma y reintentos de webhooks: https://developers.facebook.com/docs/graph-api/webhooks/getting-started
+
+Qué aprendí:
+- **Bajar un archivo son dos pasos.** El aviso trae el `id` del archivo.
+  1. `GET https://graph.facebook.com/<versión>/<MEDIA_ID>?phone_number_id=<ID>` con `Authorization: Bearer <token>`
+     → `{messaging_product, url, mime_type, sha256, file_size, id}` (`file_size` puede venir como texto).
+     `phone_number_id` es opcional; si se manda, tiene que coincidir con el número que recibió el archivo.
+  2. `GET <url>` **también con el token** (sin token falla). Devuelve el binario.
+- **La URL vence a los 5 minutos.** Si se vence da 404: hay que volver a pedirla con el id. Por eso cada reintento
+  del plano repite los dos pasos.
+- **El id de un archivo que llegó por webhook dura 7 días** (los subidos por uno, 30 días). Después no se puede
+  bajar: el panel del plano lo avisa.
+- Tipos y tamaños máximos que acepta WhatsApp:
+  - Audio, 16 MB: `audio/aac`, `audio/amr`, `audio/mpeg`, `audio/mp4`, `audio/ogg` (solo Opus, mono).
+  - Imagen, 5 MB: `image/jpeg`, `image/png`, `image/webp` (máx. 4096 px por lado).
+  - Documento, 100 MB: PDF, texto, Word, Excel, PowerPoint.
+  - Sticker: `image/webp` (100 KB estático, 500 KB animado). Video, 16 MB: `video/mp4`, `video/3gpp`.
+  - Si el cliente manda algo de más de 100 MB llega un aviso con error `131052`.
+- Campos de cada tipo en el aviso:
+  - `audio`: `id`, `mime_type` (ej. `audio/ogg; codecs=opus`, ojo con el `; codecs=`), `sha256`, `voice`
+    (`true` = nota de voz grabada en WhatsApp).
+  - `image`: `id`, `mime_type`, `sha256`, `caption`. `document`: además `filename`. `sticker`: `animated`.
+  - Desde el 12-nov-2025 Meta agrega de a poco un campo `url` en el aviso; no se puede contar con él.
+  - `from`/`wa_id` pueden faltar en algunos casos (Meta habla de `from_user_id`/`user_id`): el plano usa `from` y
+    si falta usa `from_user_id`, y descarta el mensaje si no hay ninguno.
+- **Webhook**: firma `X-Hub-Signature-256: sha256=<hex>` = HMAC-SHA256 del cuerpo crudo con el App Secret.
+  Hay que responder 200; si no, Meta reintenta (la página de WhatsApp dice "hasta 7 días", la general de Graph
+  dice 36 horas) y **puede mandar el mismo aviso más de una vez**. Avisos de hasta 3 MB, hasta 1000 cambios
+  por aviso. Ninguna página da un tiempo máximo en segundos: la regla es responder enseguida y procesar aparte.
+- Versión de la Graph API: la única que aparece en esas páginas es `v27.0`; queda configurable en `.env`.
+
+## 2. Transcripción de audio (OpenAI)
+
+Fuentes:
+- https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create
+- https://developers.openai.com/api/docs/guides/speech-to-text
+
+Qué aprendí:
+- `POST https://api.openai.com/v1/audio/transcriptions`, `multipart/form-data`, campos `file`, `model`,
+  `prompt` (palabras que ayudan: nombres de productos), `response_format` (`json` por defecto).
+  Respuesta: `{"text": "...", "usage": {...}}`.
+- Modelos: `gpt-transcribe` (el recomendado hoy), `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, `whisper-1`.
+  **Los últimos tres se apagan el 26-feb-2027**: el plano usa `gpt-transcribe` por defecto (configurable).
+  Con `gpt-transcribe` el idioma va en `languages` (no mandar `language` a la vez); el plano no fuerza idioma.
+- **Hasta 25 MB por archivo.** Formatos: flac, mp3, mp4, mpeg, mpga, m4a, **ogg**, wav, webm. Recomiendan mandar
+  un nombre de archivo con extensión y el tipo correcto: el plano manda `audio.ogg`, `audio.mp3`, etc.
+- Como WhatsApp corta los audios en 16 MB, nunca se llega al límite de 25 MB de OpenAI.
+
+## 3. Visión y PDF (Claude, Messages API)
+
+Fuentes:
+- https://platform.claude.com/docs/en/build-with-claude/vision
+- https://platform.claude.com/docs/en/build-with-claude/pdf-support
+- https://platform.claude.com/docs/en/api/messages
+- https://platform.claude.com/docs/en/api/errors
+- https://platform.claude.com/docs/en/about-claude/models/overview
+
+Qué aprendí:
+- Imagen: `{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"..."}}`. Tipos: jpeg, png,
+  gif, webp. Hasta 10 MB por imagen (en base64) y 8000x8000 px; las grandes se achican solas.
+- PDF: `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"..."}}`. Hasta 600
+  páginas (100 si el contexto es menor a 1M), sin contraseña. Cada página cuesta ~1.500-3.000 tokens de texto más
+  la imagen de la página: **un PDF largo sale caro**, por eso el plano limita el tamaño del PDF (`MAX_MB_PDF`).
+- Pedido de hasta 128 MB en la API directa (en Bedrock 20 MB, en Vertex 30-32 MB).
+- Encabezados: `x-api-key`, `anthropic-version` (la doc muestra `2026-10-21`; queda configurable).
+- Modelos vigentes: `claude-haiku-5-5` (el más barato y rápido, el que usa el plano), `claude-sonnet-5-5`,
+  `claude-opus-5-5`. `claude-sonnet-4-5` deja de funcionar el 30-nov-2026: no usarlo.
+- Errores reintentables: 429, 500 (si `x-should-retry` no es `false`), 504, 529 (sobrecarga). Respetar
+  `retry-after`. **Ojo**: un 429 por tope de gasto (`enforced_spend_limit_reached`) no trae `retry-after` y no se
+  arregla reintentando: el plano lo trata como error permanente.
+
+## 4. Decisiones que salen de esto
+
+- El webhook solo valida la firma, guarda cada mensaje en una **cola en SQLite** (con el id del mensaje como
+  clave única para descartar duplicados) y responde 200. Un trabajador aparte baja el archivo y llama a la IA.
+- Reintentos con espera exponencial y azar para errores transitorios (red, timeout, 429, 5xx, 529); los errores
+  permanentes (tipo no permitido, archivo grande, 400/401) no se reintentan y el chat pasa a una persona.
+- El token de Meta solo se manda a hosts de Meta (lista blanca `MEDIA_HOSTS`): si la API devolviera una URL de
+  otro dominio, no se descarga (evita filtrar el token y SSRF).
+- Se controla el tamaño tres veces: el `file_size` que informa Meta, el `Content-Length` y los bytes que van
+  llegando (se corta la descarga al pasarse). Se verifica el `sha256` y que los primeros bytes coincidan con el
+  tipo (un `.exe` renombrado a `.jpg` no pasa).
+- Proveedores detrás de interfaces (`Transcriptor`, `Analizador`, `ApiWhatsApp`) con versiones falsas para
+  pruebas y demo sin internet.
+
+## 5. Lo que no pude confirmar
+
+- Si OpenAI acepta el códec **Opus dentro de ogg** (el formato de las notas de voz). La doc lista `ogg` pero no
+  nombra Opus. Hay que probarlo con una nota de voz real el primer día; si falla, convertir con ffmpeg o usar otro
+  proveedor (la interfaz `Transcriptor` lo permite).
+- Límites de pedidos por minuto de OpenAI y la lista de errores reintentables (la página de errores no la leí).
+- El tiempo máximo exacto que espera Meta la respuesta del webhook (no figura en segundos).
+- No probé nada contra las APIs reales (no hay cuentas ni claves en este plano): todo se probó con falsos que imitan
+  los formatos documentados arriba.

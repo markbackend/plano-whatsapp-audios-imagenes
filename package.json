@@ -1,0 +1,29 @@
+{
+  "name": "plano-whatsapp-audios-imagenes",
+  "version": "1.0.0",
+  "description": "Asistente de WhatsApp (Cloud API de Meta) que entiende audios, fotos y PDF: transcribe, describe con visión de IA, responde lo que entendió y pasa el chat a una persona con un resumen. Node 24 + TypeScript + Express 5.",
+  "type": "module",
+  "main": "src/servidor.ts",
+  "license": "MIT",
+  "author": "markbackend",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/servidor.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/servidor.ts",
+    "demo": "node scripts/demo.ts",
+    "tipos": "tsc --noEmit",
+    "test": "tsc --noEmit && node --test --test-concurrency=1 \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}
