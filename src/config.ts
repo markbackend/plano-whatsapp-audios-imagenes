@@ -7,6 +7,15 @@ const bool = z
   .enum(['0', '1', 'true', 'false', 'si', 'no'])
   .transform((v) => v === '1' || v === 'true' || v === 'si');
 
+function zonaValida(zona: string): boolean {
+  try {
+    new Intl.DateTimeFormat('es-AR', { timeZone: zona });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const lista = z
   .string()
   .transform((v) => v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
@@ -41,9 +50,13 @@ const esquema = z
 
     MAX_MB_AUDIO: z.coerce.number().positive().max(16).default(16),
     MAX_MB_IMAGEN: z.coerce.number().positive().max(5).default(5),
-    MAX_MB_PDF: z.coerce.number().positive().max(100).default(10),
+    // Claude acepta pedidos de hasta 128 MB y el PDF viaja en base64 (+33%): 90 MB es el máximo seguro.
+    MAX_MB_PDF: z.coerce.number().positive().max(90).default(10),
     VERIFICAR_SHA256: bool.default(true),
-    ZONA_HORARIA: z.string().default('America/Argentina/Buenos_Aires'),
+    ZONA_HORARIA: z.string().refine(zonaValida, 'Zona horaria desconocida (ej. America/Argentina/Buenos_Aires)')
+      .default('America/Argentina/Buenos_Aires'),
+    // Tope de archivos por cliente cada 24 h que pasan por la IA (cuida el gasto si alguien manda 200 fotos).
+    MAX_ARCHIVOS_DIA: z.coerce.number().int().min(1).max(10000).default(30),
     TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
 
     COLA_CONCURRENCIA: z.coerce.number().int().min(1).max(20).default(2),

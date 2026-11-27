@@ -31,10 +31,18 @@ Node.js 24 + TypeScript + Express 5, SQLite (incluido en Node) y solo dos depend
 | Word, Excel, PowerPoint, txt | No se descarga: avisa que una persona lo revisa |
 | Texto | Acuse de recibo la primera vez (configurable) y al resumen |
 | Video, ubicación, contacto | Explica qué puede entender y deriva |
-| Sticker | Nada (no abre un chat) |
+| Sticker o reacción (👍) | Nada (no abre un chat; si hay uno abierto, queda en el historial) |
+| Mensaje de `AGENTE_TELEFONO` o para otro número del mismo WABA | Se ignora (ver abajo) |
 
-En todos los casos (menos el sticker) el chat queda **pendiente** para una persona, con un resumen de una línea por
-mensaje, y la primera vez se avisa a `AGENTE_TELEFONO` por WhatsApp.
+En todos los casos (menos sticker y reacción) el chat queda **pendiente** para una persona, con un resumen de una
+línea por mensaje (con la hora en que lo mandó el cliente), y la primera vez se avisa a `AGENTE_TELEFONO` por WhatsApp.
+
+- **Tope de gasto por cliente**: pasados `MAX_ARCHIVOS_DIA` audios/fotos/PDF de un mismo cliente en 24 h (30 por
+  defecto), los siguientes no van a la IA: se le contesta "una persona lo va a revisar" y se derivan igual.
+- **Varios números**: Meta manda a la app los avisos de todos los números del WABA. Solo se atienden los del
+  `WHATSAPP_PHONE_NUMBER_ID` configurado; el resto se ignora (si no, se contestaría desde el número equivocado).
+- **El agente no es un cliente**: si quien atiende le escribe al número (para abrir la ventana de 24 h de los avisos),
+  no se le contesta ni se abre un chat.
 
 ### Controles de archivos
 
@@ -81,7 +89,7 @@ src/
   ia/analizador.ts     interfaz Analizador + Claude (imagen y PDF, JSON validado)
   falsos.ts            WhatsApp, transcriptor y analizador falsos (pruebas y demo)
 scripts/demo.ts        recorrido completo sin internet
-test/                  87 pruebas con node:test
+test/                  97 pruebas con node:test
 APRENDIZAJE.md         lo investigado en la documentación oficial, límites, trampas y fuentes
 ```
 
@@ -91,7 +99,7 @@ Requiere Node.js 24 o más nuevo (ejecuta TypeScript directo, sin compilar).
 
 ```bash
 npm ci
-npm test        # chequeo de tipos (tsc) + 87 pruebas
+npm test        # chequeo de tipos (tsc) + 97 pruebas
 npm run demo    # nota de voz, comprobante, PDF, archivos inválidos, duplicado, firma falsa y el panel
 ```
 
@@ -153,7 +161,8 @@ cola a Redis/BullMQ o PostgreSQL (no incluido).
 - WhatsApp: Meta cobra por mensaje según categoría y país; verificar la tarifa vigente en su página de precios.
 - Transcripción: OpenAI cobra por minuto de audio.
 - Visión: Claude cobra por tokens; una foto son pocos miles de tokens, **un PDF cuesta ~1.500-3.000 tokens por
-  página**. `MAX_MB_PDF` limita el tamaño; con `claude-haiku-5-5` (el más barato) el costo por archivo es bajo.
+  página**. `MAX_MB_PDF` limita el tamaño (máximo 90: Claude acepta pedidos de hasta 128 MB y el PDF va en base64)
+  y `MAX_ARCHIVOS_DIA` la cantidad por cliente; con `claude-haiku-5-5` (el más barato) el costo por archivo es bajo.
 
 ## Qué no se probó con cuentas reales
 
@@ -161,13 +170,14 @@ Todo está probado con falsos que imitan los formatos de la documentación ofici
 contra Meta, OpenAI ni Anthropic reales (no hay cuentas en este plano). Para el primer cliente, probar el día 1:
 
 - Una nota de voz real de WhatsApp (ogg/opus) con OpenAI: la doc lista `ogg` pero no nombra el códec Opus.
-- El formato del `sha256` que manda Meta. Si todas las descargas fallan por integridad, poner `VERIFICAR_SHA256=0`
-  y avisar (no debería pasar: se aceptan hex y base64).
+- El `sha256` que manda Meta: el ejemplo de la doc está en base64 y se aceptan base64 y hex. Si igual todas las
+  descargas fallan por integridad, poner `VERIFICAR_SHA256=0` y avisar.
 - Que las URL de descarga de Meta estén en `MEDIA_HOSTS` (hoy `lookaside.fbsbx.com`; se agregaron `fbcdn.net` y
   `whatsapp.net` por si redirige). Si no, el log dice "host no permitido".
 - El aviso al agente: Meta solo deja mandar texto libre si esa persona le escribió al número del negocio en las
   últimas 24 h. Si no, hace falta una plantilla aprobada (no incluida) o que el agente le mande un mensaje al
-  número cada día. Si el aviso falla, se registra en el log y la atención sigue.
+  número cada día (esos mensajes del agente se ignoran: no abren un chat). Si el aviso falla, se registra en el log
+  y la atención sigue.
 - La respuesta de una persona desde el panel tiene la misma regla de 24 h con el cliente (el panel devuelve 502 y
   lo explica).
 
@@ -180,7 +190,7 @@ contra Meta, OpenAI ni Anthropic reales (no hay cuentas en este plano). Para el 
 | 3 | Textos al cliente (acuses, rechazos, cierres) en su tono: vos/usted, firma | `src/asistente.ts` (`entender`, `rechazo`, `registrarYResponder`) | 20-40 min |
 | 4 | Qué datos extraer de fotos/PDF según el rubro (ej. CUIT y total en facturas, patente en un taller) y tipos de archivo | `src/ia/analizador.ts` (`promptSistema`, `TIPOS_ARCHIVO`) | 30-60 min |
 | 5 | Palabras propias del rubro para transcribir mejor (marcas, productos) | `.env` (`TRANSCRIPCION_PISTA`) | 10 min |
-| 6 | Límites de tamaño, PDF y reintentos | `.env` (`MAX_MB_*`, `COLA_*`) | 5 min |
+| 6 | Límites de tamaño, PDF, tope diario por cliente y reintentos | `.env` (`MAX_MB_*`, `MAX_ARCHIVOS_DIA`, `COLA_*`) | 5 min |
 | 7 | Otro proveedor de transcripción (Deepgram, AssemblyAI, Whisper local) o de visión | nueva clase que implemente `Transcriptor` / `Analizador` + `src/armar.ts` | 1-2 h |
 | 8 | Probar con 10-20 audios, fotos y PDF reales del cliente en su número de prueba | Meta + túnel | 1 h |
 | 9 | Desplegar, configurar el webhook en Meta, tope de gasto en OpenAI/Anthropic | Render/VPS + Meta | 1-2 h |
@@ -205,7 +215,9 @@ cliente, que depende de él.
 ## Seguridad
 
 - Firma HMAC-SHA256 de cada aviso sobre el cuerpo crudo, comparada en tiempo constante; sin `APP_SECRET`, se
-  rechaza todo.
+  rechaza todo. Solo se procesan los avisos del `WHATSAPP_PHONE_NUMBER_ID` configurado.
+- Tope de archivos por cliente y por día que pasan por la IA (`MAX_ARCHIVOS_DIA`): nadie puede vaciar la cuenta de
+  OpenAI/Anthropic mandando cientos de fotos.
 - Claves y tokens solo en `.env`; el log tapa cualquier campo que parezca un secreto y recorta textos largos.
 - Panel con clave larga comparada en tiempo constante; validación de entrada con zod; errores uniformes sin
   detalles internos (el detalle va al log con un id de pedido).

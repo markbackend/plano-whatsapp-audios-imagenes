@@ -10,7 +10,11 @@ import { clasificar, contenidoCoincide, limitePara, mb, sha256Coincide } from '.
 import type { Entrante } from './whatsapp/avisos.ts';
 import type { ApiWhatsApp } from './whatsapp/cliente.ts';
 
-export type TipoEntendido = 'texto' | 'audio' | 'imagen' | 'pdf' | 'documento' | 'sticker' | 'no_soportado' | 'rechazado';
+export type TipoEntendido = 'texto' | 'audio' | 'imagen' | 'pdf' | 'documento' | 'sticker' | 'reaccion' | 'no_soportado'
+  | 'rechazado';
+
+/** Tipos que no abren un chat ni se contestan (se guardan en el historial si ya hay un chat abierto). */
+const SILENCIOSOS = new Set<TipoEntendido>(['sticker', 'reaccion']);
 
 /** Lo que se entendió de un mensaje. Se guarda en la cola para no volver a pagar la IA si hay que reintentar. */
 export interface Entendido {
@@ -43,8 +47,10 @@ const femenino = (tipo: string) => NOMBRES[tipo]?.[1] ?? false;
 /** Recorta para WhatsApp sin cortar en la mitad de una palabra. */
 export function recortar(texto: string, max: number): string {
   const t = texto.replace(/\s+/g, ' ').trim();
-  if (t.length <= max) return t;
-  const corte = t.slice(0, max - 1);
+  // Se cuenta por caracteres reales (un emoji son 2 unidades de JS): así no se parte uno a la mitad.
+  const letras = Array.from(t);
+  if (letras.length <= max) return t;
+  const corte = letras.slice(0, max - 1).join('');
   const espacio = corte.lastIndexOf(' ');
   return `${(espacio > max * 0.6 ? corte.slice(0, espacio) : corte).trim()}…`;
 }
@@ -85,6 +91,8 @@ export class Asistente {
     if (e.error) return this.rechazoPorErrorMeta(e);
     if (e.texto !== undefined && !e.archivo) return { tipo: 'texto', linea: `Texto: ${recortar(e.texto, 500)}` };
     if (e.tipo === 'sticker') return { tipo: 'sticker', linea: 'Sticker' };
+    // Un 👍 a la respuesta del bot no es una consulta nueva (y quitar una reacción también llega como aviso).
+    if (e.tipo === 'reaction') return { tipo: 'reaccion', linea: 'Reaccionó a un mensaje' };
     if (!e.archivo) {
       const que = NOMBRE_TIPO[e.tipo] ?? 'mensaje';
       return {
@@ -112,6 +120,13 @@ export class Asistente {
       };
     }
     if (!clase) return this.rechazo('tipo_no_permitido', e);
+
+    // Tope de gasto: pasado MAX_ARCHIVOS_DIA archivos del mismo cliente en 24 h, los ve una persona.
+    const desde = new Date(this.reloj().getTime() - 86_400_000).toISOString();
+    if (this.d.almacen.archivosProcesados(e.de, desde) >= this.d.config.MAX_ARCHIVOS_DIA) {
+      this.d.log.warn('tope diario de archivos', { mensaje: e.id, maximo: this.d.config.MAX_ARCHIVOS_DIA });
+      return this.rechazo('tope_diario', e);
+    }
 
     try {
       const bajado = await this.d.whatsapp.bajarArchivo(a.id, limitePara(clase, this.d.config.limites));
@@ -189,6 +204,7 @@ export class Asistente {
       archivo_vencido: `No pude bajar ${ese} ${que}. ¿Me ${lo} podés volver a mandar?`,
       integridad: `No pude bajar ${ese} ${que} complet${o}. ¿Me ${lo} podés volver a mandar?`,
       proveedor: `Tuve un problema para procesar tu ${que}. Una persona del equipo ${lo} va a revisar.`,
+      tope_diario: `Recibí tu ${que}. Una persona del equipo ${lo} va a revisar.`,
     };
     return {
       tipo: 'rechazado',
@@ -232,16 +248,18 @@ export class Asistente {
     const base = {
       telefono: e.de, tipo: en.tipo, archivoId: e.archivo?.id ?? null, archivoMime: e.archivo?.mime ?? null, creado: ahora,
     };
+    // El mensaje del cliente se guarda con la hora en que lo mandó (si la cola se atrasó, el resumen no miente).
+    const entrante = { ...base, mensajeId: e.id, direccion: 'entrante' as const, texto: en.linea, creado: e.fecha };
 
-    if (en.tipo === 'sticker') {
+    if (SILENCIOSOS.has(en.tipo)) {
       const abierta = almacen.pendienteDe(e.de);
-      almacen.guardarMensaje({ ...base, mensajeId: e.id, direccion: 'entrante', texto: en.linea, derivacionId: abierta?.id ?? null });
+      almacen.guardarMensaje({ ...entrante, derivacionId: abierta?.id ?? null });
       return;
     }
 
     const der = almacen.abrirDerivacion(e.de, e.nombre, e.id, ahora);
     const nueva = der.mensajeOrigen === e.id;
-    almacen.guardarMensaje({ ...base, mensajeId: e.id, direccion: 'entrante', texto: en.linea, derivacionId: der.id });
+    almacen.guardarMensaje({ ...entrante, derivacionId: der.id });
 
     if (nueva && !der.avisada) await this.avisarAgente(der, e, en);
 

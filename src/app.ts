@@ -92,11 +92,21 @@ export function crearApp(d: DepsApp): express.Express {
     }
     let nuevos = 0;
     let repetidos = 0;
+    let ignorados = 0;
     for (const m of leerMensajes(aviso)) {
+      // Una app suscrita a un WABA recibe los avisos de TODOS sus números: solo se atiende el configurado.
+      const otroNumero = config.WHATSAPP_PHONE_NUMBER_ID !== '' && m.numeroId !== undefined
+        && m.numeroId !== config.WHATSAPP_PHONE_NUMBER_ID;
+      // El agente le escribe al número para abrir la ventana de 24 h de los avisos: no es un cliente.
+      const esAgente = config.AGENTE_TELEFONO !== '' && m.de === config.AGENTE_TELEFONO;
+      if (otroNumero || esAgente) {
+        ignorados++;
+        continue;
+      }
       if (cola.encolar(m.id, m.de, m)) nuevos++;
       else repetidos++;
     }
-    if (nuevos || repetidos) log.info('webhook', { nuevos, repetidos });
+    if (nuevos || repetidos || ignorados) log.info('webhook', { nuevos, repetidos, ignorados });
     res.status(200).json({ ok: true });
   });
 

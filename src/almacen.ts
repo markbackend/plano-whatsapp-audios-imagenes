@@ -275,6 +275,15 @@ export class Almacen {
     return filas.map(aMensaje);
   }
 
+  /** Archivos del cliente que pasaron por la IA desde la fecha (para el tope diario de gasto). */
+  archivosProcesados(telefono: string, desde: string): number {
+    const f = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM mensajes WHERE telefono = ? AND direccion = 'entrante'
+                AND tipo IN ('audio', 'imagen', 'pdf') AND creado >= ?`)
+      .get(telefono, desde) as Fila;
+    return Number(f.n);
+  }
+
   /** Para el panel: solo se pueden pedir archivos que llegaron en algún mensaje (no cualquier id). */
   archivoConocido(archivoId: string): { mime: string; tipo: string } | undefined {
     const f = this.db

@@ -24,7 +24,7 @@ Qué aprendí:
   bajar: el panel del plano lo avisa.
 - Tipos y tamaños máximos que acepta WhatsApp:
   - Audio, 16 MB: `audio/aac`, `audio/amr`, `audio/mpeg`, `audio/mp4`, `audio/ogg` (solo Opus, mono).
-  - Imagen, 5 MB: `image/jpeg`, `image/png`, `image/webp` (máx. 4096 px por lado).
+  - Imagen, 5 MB: `image/jpeg`, `image/png`, WebP estático (Meta lo pasa a JPEG); máx. 4096 px por lado.
   - Documento, 100 MB: PDF, texto, Word, Excel, PowerPoint.
   - Sticker: `image/webp` (100 KB estático, 500 KB animado). Video, 16 MB: `video/mp4`, `video/3gpp`.
   - Si el cliente manda algo de más de 100 MB llega un aviso con error `131052`.
@@ -32,6 +32,11 @@ Qué aprendí:
   - `audio`: `id`, `mime_type` (ej. `audio/ogg; codecs=opus`, ojo con el `; codecs=`), `sha256`, `voice`
     (`true` = nota de voz grabada en WhatsApp).
   - `image`: `id`, `mime_type`, `sha256`, `caption`. `document`: además `filename`. `sticker`: `animated`.
+  - `sha256`: la doc solo dice "hash SHA-256", pero el ejemplo del aviso de imagen está en **base64**
+    (`SfInY0gG...GUI=`). El plano acepta hex y base64.
+  - `reaction`: `{message_id, emoji}`; si el cliente quita la reacción llega el aviso **sin** `emoji`. El plano no
+    contesta reacciones ni abre un chat por ellas.
+  - Cada cambio trae `value.metadata.phone_number_id`: el plano ignora los avisos de otros números del mismo WABA.
   - Desde el 12-nov-2025 Meta agrega de a poco un campo `url` en el aviso; no se puede contar con él.
   - `from`/`wa_id` pueden faltar en algunos casos (Meta habla de `from_user_id`/`user_id`): el plano usa `from` y
     si falta usa `from_user_id`, y descarta el mensaje si no hay ninguno.
@@ -39,7 +44,13 @@ Qué aprendí:
   Hay que responder 200; si no, Meta reintenta (la página de WhatsApp dice "hasta 7 días", la general de Graph
   dice 36 horas) y **puede mandar el mismo aviso más de una vez**. Avisos de hasta 3 MB, hasta 1000 cambios
   por aviso. Ninguna página da un tiempo máximo en segundos: la regla es responder enseguida y procesar aparte.
-- Versión de la Graph API: la única que aparece en esas páginas es `v27.0`; queda configurable en `.env`.
+- Versión de la Graph API: `v27.0` (salió el 4-nov-2026 según el changelog); queda configurable en `.env`.
+- Texto de un mensaje: máximo 4096 caracteres.
+
+> Revisión 27-nov-2026: se volvieron a leer las páginas oficiales. Se confirmaron `anthropic-version: 2026-10-21`,
+> los modelos `claude-*-5-5`, `gpt-transcribe` (con `prompt`; las otras se apagan el 26-feb-2027), 25 MB y formatos de
+> OpenAI, Graph `v27.0`, los dos pasos de descarga, 7 días y 5 minutos, la firma y el error 131052. Se corrigieron los
+> datos de Google Cloud, el lugar del código de tope de gasto, WebP y el formato del sha256.
 
 ## 2. Transcripción de audio (OpenAI)
 
@@ -73,13 +84,17 @@ Qué aprendí:
 - PDF: `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"..."}}`. Hasta 600
   páginas (100 si el contexto es menor a 1M), sin contraseña. Cada página cuesta ~1.500-3.000 tokens de texto más
   la imagen de la página: **un PDF largo sale caro**, por eso el plano limita el tamaño del PDF (`MAX_MB_PDF`).
-- Pedido de hasta 128 MB en la API directa (en Bedrock 20 MB, en Vertex 30-32 MB).
+- Pedido de hasta 128 MB en la API directa (en Bedrock 20 MB; en Google Cloud 30 MB si lo administra Google y
+  32 MB si lo administra Anthropic). Como el PDF va en base64 (+33%), `MAX_MB_PDF` tiene tope 90.
+- Con `anthropic-version: 2026-10-21` mandar `temperature`, `top_p` o `top_k` da 400 en todos los modelos: el plano
+  no los manda (no los agregues al adaptarlo).
 - Encabezados: `x-api-key`, `anthropic-version` (la doc muestra `2026-10-21`; queda configurable).
 - Modelos vigentes: `claude-haiku-5-5` (el más barato y rápido, el que usa el plano), `claude-sonnet-5-5`,
   `claude-opus-5-5`. `claude-sonnet-4-5` deja de funcionar el 30-nov-2026: no usarlo.
 - Errores reintentables: 429, 500 (si `x-should-retry` no es `false`), 504, 529 (sobrecarga). Respetar
-  `retry-after`. **Ojo**: un 429 por tope de gasto (`enforced_spend_limit_reached`) no trae `retry-after` y no se
-  arregla reintentando: el plano lo trata como error permanente.
+  `retry-after`. **Ojo**: un 429 por tope de gasto (`error.details.error_code = enforced_spend_limit_reached`) no se
+  arregla reintentando: el plano lo trata como error permanente (busca el código en todo el cuerpo). Un tope de gasto
+  puesto por uno mismo devuelve 400 (también permanente).
 
 ## 4. Decisiones que salen de esto
 

@@ -19,6 +19,7 @@ export interface Entrante {
   texto?: string;
   archivo?: ArchivoEntrante;
   error?: { codigo: number; titulo: string };
+  numeroId?: string; // metadata.phone_number_id: a qué número del negocio le escribieron
 }
 
 type Obj = Record<string, unknown>;
@@ -33,6 +34,7 @@ export function leerMensajes(aviso: unknown): Entrante[] {
   for (const entrada of arr(obj(aviso).entry)) {
     for (const cambio of arr(obj(entrada).changes)) {
       const valor = obj(obj(cambio).value);
+      const numeroId = str(obj(valor.metadata).phone_number_id);
       const nombres = new Map<string, string>();
       for (const c of arr(valor.contacts)) {
         const id = str(obj(c).wa_id) ?? str(obj(c).user_id);
@@ -47,7 +49,7 @@ export function leerMensajes(aviso: unknown): Entrante[] {
         const tipo = str(m.type) ?? 'desconocido';
         const seg = Number(m.timestamp);
         const fecha = new Date(Number.isFinite(seg) && seg > 0 ? seg * 1000 : Date.now()).toISOString();
-        const e: Entrante = { id, de, tipo, fecha, nombre: nombres.get(de) };
+        const e: Entrante = { id, de, tipo, fecha, nombre: nombres.get(de), numeroId };
 
         if (tipo === 'text') e.texto = str(obj(m.text).body);
         else if (tipo === 'interactive') {

@@ -19,7 +19,8 @@ export type MotivoRechazo =
   | 'contenido_no_coincide'
   | 'archivo_vencido'
   | 'integridad'
-  | 'proveedor';
+  | 'proveedor'
+  | 'tope_diario';
 
 /** Error de un proveedor externo o del archivo. `transitorio` = vale la pena reintentar. */
 export class ErrorProceso extends Error {

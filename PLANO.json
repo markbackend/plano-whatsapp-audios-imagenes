@@ -26,7 +26,7 @@
     "express"
   ],
   "lenguaje": "Node.js 24 + TypeScript + Express 5",
-  "pruebas": "87 pasan, 0 fallan",
+  "pruebas": "97 pasan, 0 fallan",
   "horas_adaptar": "4-8",
   "precio_sugerido_usd": "400-900"
 }

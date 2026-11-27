@@ -124,7 +124,8 @@ export class WhatsAppGraph implements ApiWhatsApp {
       recipient_type: 'individual',
       to: para,
       type: 'text',
-      text: { preview_url: false, body: texto.slice(0, 4096) },
+      // Máximo 4096 caracteres; se corta por caracteres reales para no partir un emoji.
+      text: { preview_url: false, body: Array.from(texto).slice(0, 4096).join('') },
     };
     const r = await pedir(this.f, `${this.base}/${encodeURIComponent(this.o.phoneNumberId)}/messages`, {
       method: 'POST',
