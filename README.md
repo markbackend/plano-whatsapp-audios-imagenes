@@ -89,7 +89,9 @@ src/
   ia/analizador.ts     interfaz Analizador + Claude (imagen y PDF, JSON validado)
   falsos.ts            WhatsApp, transcriptor y analizador falsos (pruebas y demo)
 scripts/demo.ts        recorrido completo sin internet
-test/                  97 pruebas con node:test
+  verificar.ts         primera conexión real: revisa el .env con pedidos GET a Meta, OpenAI y Anthropic
+scripts/verificar.ts   npm run verificar
+test/                  142 pruebas con node:test
 APRENDIZAJE.md         lo investigado en la documentación oficial, límites, trampas y fuentes
 ```
 
@@ -99,7 +101,7 @@ Requiere Node.js 24 o más nuevo (ejecuta TypeScript directo, sin compilar).
 
 ```bash
 npm ci
-npm test        # chequeo de tipos (tsc) + 97 pruebas
+npm test        # chequeo de tipos (tsc) + 142 pruebas
 npm run demo    # nota de voz, comprobante, PDF, archivos inválidos, duplicado, firma falsa y el panel
 ```
 
@@ -119,7 +121,8 @@ ejemplo: sirven para probar el flujo, no la calidad de la IA.
 5. Levantar el servidor y en Meta configurar el webhook: URL `https://tu-dominio/webhook`, el mismo
    `WHATSAPP_VERIFY_TOKEN`, y suscribirse al campo `messages`.
 
-Con `MODO=real` el servidor no arranca si falta alguna clave, y dice cuál.
+Con `MODO=real` el servidor no arranca si falta alguna clave, y dice cuál. Si un valor está mal escrito, el error
+dice el valor exacto a poner (por ejemplo `MAX_MB_AUDIO: ... Arreglo: poné MAX_MB_AUDIO=16`).
 
 ## Correr
 
@@ -167,19 +170,43 @@ cola a Redis/BullMQ o PostgreSQL (no incluido).
 ## Qué no se probó con cuentas reales
 
 Todo está probado con falsos que imitan los formatos de la documentación oficial (ver `APRENDIZAJE.md`), **no**
-contra Meta, OpenAI ni Anthropic reales (no hay cuentas en este plano). Para el primer cliente, probar el día 1:
+contra Meta, OpenAI ni Anthropic reales (no hay cuentas en este plano). Releído en la doc vigente el 12-12-2026:
+el webhook de audio trae `mime_type: "audio/ogg; codecs=opus"`, `sha256` en base64 (44 caracteres) y la URL de
+ejemplo en `lookaside.fbsbx.com`; los clientes con nombre de usuario pueden llegar solo con `from_user_id`
+(BSUID) y se les contesta con `recipient` (implementado). Para el primer cliente, probar el día 1:
 
-- Una nota de voz real de WhatsApp (ogg/opus) con OpenAI: la doc lista `ogg` pero no nombra el códec Opus.
-- El `sha256` que manda Meta: el ejemplo de la doc está en base64 y se aceptan base64 y hex. Si igual todas las
+- Una nota de voz real de WhatsApp (ogg/opus) con OpenAI: la doc de OpenAI lista `ogg` pero no nombra el códec
+  Opus. Si falla, el log muestra el 400 de OpenAI; la salida es convertir a mp3 con ffmpeg antes de transcribir.
+- El `sha256` real: la doc de webhooks lo muestra en base64 (se aceptan base64 y hex). Si igual todas las
   descargas fallan por integridad, poner `VERIFICAR_SHA256=0` y avisar.
-- Que las URL de descarga de Meta estén en `MEDIA_HOSTS` (hoy `lookaside.fbsbx.com`; se agregaron `fbcdn.net` y
-  `whatsapp.net` por si redirige). Si no, el log dice "host no permitido".
+- Que las URL de descarga reales caigan en `MEDIA_HOSTS` (la doc muestra `lookaside.fbsbx.com`; se agregaron
+  `fbcdn.net` y `whatsapp.net` por si redirige). Si no, el log dice "host no permitido".
+- Enviar a un BSUID (`recipient`) y que `debug_token` acepte el token de un usuario del sistema (si no, verificar
+  lo marca como AVISO y sigue).
 - El aviso al agente: Meta solo deja mandar texto libre si esa persona le escribió al número del negocio en las
   últimas 24 h. Si no, hace falta una plantilla aprobada (no incluida) o que el agente le mande un mensaje al
   número cada día (esos mensajes del agente se ignoran: no abren un chat). Si el aviso falla, se registra en el log
   y la atención sigue.
 - La respuesta de una persona desde el panel tiene la misma regla de 24 h con el cliente (el panel devuelve 502 y
   lo explica).
+
+## PRIMERA VEZ CON EL CLIENTE
+
+En orden. Lo que más tarda depende del cliente (la verificación de Meta), así que pedir eso primero.
+
+| # | Qué | Quién | Tiempo |
+|---|---|---|---|
+| 1 | Pedirle: acceso a su Business Manager (business.facebook.com) como administrador, el número que va a usar (no puede estar en la app común de WhatsApp, salvo coexistencia), 10 audios/fotos/PDF reales de ejemplo y el WhatsApp de quien atiende | cliente | 1-3 días |
+| 2 | Crear la app de Meta (tipo Business, producto WhatsApp) y probar primero con el **número de prueba** de Meta: agregar tu celular en "Administrar lista de números" (si no, error 131030) | vos | 30 min |
+| 3 | Usuario del sistema con token **permanente** (caducidad "Nunca", permisos `whatsapp_business_messaging` y `whatsapp_business_management`); claves de OpenAI y Anthropic con tope de gasto | vos + cliente | 20 min |
+| 4 | Completar el `.env` y correr **`npm run verificar`**: revisa variables, número, permisos y vencimiento del token, suscripción de la app a la cuenta y modelos de IA. Solo lectura (no manda nada). Arreglar cada `FALTA` con su `Arreglo:` y repetir hasta que no quede ninguna | vos | 10-30 min |
+| 5 | `npm start` + túnel (`cloudflared tunnel --url http://localhost:3000`), configurar el webhook en Meta (URL, `WHATSAPP_VERIFY_TOKEN`, campo `messages`) | vos | 15 min |
+| 6 | Desde tu celular: una nota de voz, una foto de un comprobante y un PDF. Mirar el log y `GET /admin/derivaciones`. Si un audio falla, ver el punto ogg/opus de abajo | vos | 15 min |
+| 7 | Pasar al número real del cliente (registrarlo en la Cloud API con el PIN de 6 dígitos), repetir `npm run verificar` y el punto 6, y desplegar | vos + cliente | 1-2 h |
+
+Si Meta rechaza algo, el log y el panel dicen el código y el paso exacto (190 token vencido, 100 id equivocado,
+131030 número no permitido en la prueba, 131047 fuera de las 24 h, 133010 número sin registrar, etc.; ver
+`src/whatsapp/errores-meta.ts`).
 
 ## CÓMO ADAPTARLO A UN CLIENTE
 

@@ -27,11 +27,14 @@ export class ErrorProceso extends Error {
   readonly transitorio: boolean;
   readonly motivo: MotivoRechazo;
   readonly esperaMs?: number;
-  constructor(mensaje: string, opc: { transitorio: boolean; motivo?: MotivoRechazo; esperaMs?: number }) {
+  /** Código de error de la Graph API de Meta (error.code), si vino. */
+  readonly codigoMeta?: number;
+  constructor(mensaje: string, opc: { transitorio: boolean; motivo?: MotivoRechazo; esperaMs?: number; codigoMeta?: number }) {
     super(mensaje);
     this.transitorio = opc.transitorio;
     this.motivo = opc.motivo ?? 'proveedor';
     this.esperaMs = opc.esperaMs;
+    this.codigoMeta = opc.codigoMeta;
   }
 }
 

@@ -1,4 +1,5 @@
 // Configuración desde variables de entorno, validada al arrancar (si falta algo, no arranca).
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 const MB = 1024 * 1024;
@@ -72,19 +73,112 @@ const esquema = z
   .superRefine((c, ctx) => {
     const faltan = (nombres: (keyof typeof c)[]) => {
       for (const n of nombres) {
-        if (!c[n]) ctx.addIssue({ code: 'custom', path: [n], message: `Falta ${String(n)} (obligatoria con MODO=real)` });
+        if (!c[n]) ctx.addIssue({ code: 'custom', path: [n], message: `Falta ${String(n)} (obligatoria con MODO=real). Arreglo: ${DONDE[n] ?? `poné ${String(n)}=${claveNueva()}`}${n === 'WHATSAPP_VERIFY_TOKEN' ? ' (y pegá ese mismo texto en Meta al configurar el webhook)' : ''}` });
       }
     };
+    // Sin lookaside.fbsbx.com (el host de los archivos en la doc de Meta) no se baja ningún audio ni foto.
+    if (!c.MEDIA_HOSTS.includes('lookaside.fbsbx.com')) {
+      ctx.addIssue({ code: 'custom', path: ['MEDIA_HOSTS'], message: 'Falta lookaside.fbsbx.com (de ahí se bajan los archivos de WhatsApp). '
+        + `Arreglo: poné MEDIA_HOSTS=${[...c.MEDIA_HOSTS, 'lookaside.fbsbx.com'].join(',')}` });
+    }
+    // Solo con MODO=real: en modo falso las pruebas usan ids de mentira.
+    if (c.MODO === 'real' && c.WHATSAPP_PHONE_NUMBER_ID && !/^\d{10,20}$/.test(c.WHATSAPP_PHONE_NUMBER_ID)) {
+      ctx.addIssue({ code: 'custom', path: ['WHATSAPP_PHONE_NUMBER_ID'], message: 'Tiene que ser solo números (no es el teléfono). '
+        + `Arreglo: ${DONDE.WHATSAPP_PHONE_NUMBER_ID}` });
+    }
+    if (c.WHATSAPP_TOKEN && /\s/.test(c.WHATSAPP_TOKEN)) {
+      ctx.addIssue({ code: 'custom', path: ['WHATSAPP_TOKEN'], message: 'El token no lleva espacios. '
+        + 'Arreglo: pegá solo el token, sin "Bearer " adelante ni espacios (empieza con EAA).' });
+    }
     if (c.MODO === 'real') {
       faltan(['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_VERIFY_TOKEN', 'WHATSAPP_APP_SECRET',
         'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'ADMIN_CLAVE']);
     }
     if (c.ADMIN_CLAVE && c.ADMIN_CLAVE.length < 16) {
-      ctx.addIssue({ code: 'custom', path: ['ADMIN_CLAVE'], message: 'ADMIN_CLAVE debe tener al menos 16 caracteres' });
+      ctx.addIssue({ code: 'custom', path: ['ADMIN_CLAVE'], message: `ADMIN_CLAVE debe tener al menos 16 caracteres. Arreglo: poné ADMIN_CLAVE=${claveNueva()}` });
     }
   });
 
 export type Config = z.output<typeof esquema> & { limites: Limites };
+
+// ---------- "Arreglo: poné ..." con el valor exacto (lo lee una persona o el modelo que adapta el plano) ----------
+
+const claveNueva = () => randomBytes(18).toString('base64url'); // 24 caracteres
+
+/** De dónde sale cada variable obligatoria. */
+const DONDE: Partial<Record<string, string>> = {
+  WHATSAPP_TOKEN: 'business.facebook.com > Configuración del negocio > Usuarios del sistema > "Generar token" (caducidad "Nunca", '
+    + 'permisos whatsapp_business_messaging y whatsapp_business_management) y pegalo en WHATSAPP_TOKEN.',
+  WHATSAPP_PHONE_NUMBER_ID: 'copiá el "Identificador de número de teléfono" de developers.facebook.com > tu app > WhatsApp > '
+    + 'Configuración de la API y pegalo en WHATSAPP_PHONE_NUMBER_ID.',
+  WHATSAPP_APP_SECRET: 'copiá la "Clave secreta de la app" de developers.facebook.com > tu app > Configuración de la app > Básica.',
+  OPENAI_API_KEY: 'creá una clave en platform.openai.com > API keys y pegala en OPENAI_API_KEY.',
+  ANTHROPIC_API_KEY: 'creá una clave en console.anthropic.com > API Keys y pegala en ANTHROPIC_API_KEY.',
+};
+
+const SECRETAS = /_TOKEN$|SECRET|API_KEY|CLAVE/;
+
+function sinTildes(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/** Zona horaria más parecida a lo que escribieron ('America/Bs_As', 'Mexico City'...). */
+function zonaParecida(valor: string): string {
+  const v = sinTildes(valor).trim().toLowerCase().replace(/\s+/g, '_');
+  const ultimo = v.split('/').pop() ?? '';
+  if (/bs_?as|buenos|argentina|caba/.test(v)) return 'America/Argentina/Buenos_Aires';
+  const zonas = Intl.supportedValuesOf('timeZone');
+  return zonas.find((z) => z.toLowerCase() === v)
+    ?? zonas.find((z) => z.toLowerCase().split('/').pop() === ultimo)
+    ?? zonas.find((z) => ultimo.length >= 4 && z.toLowerCase().includes(ultimo))
+    ?? 'America/Argentina/Buenos_Aires';
+}
+
+let defectos: Record<string, unknown> | undefined;
+function defecto(nombre: string): string {
+  defectos ??= esquema.parse({}) as Record<string, unknown>;
+  const v = defectos[nombre];
+  if (Array.isArray(v)) return v.join(',');
+  if (typeof v === 'boolean') return v ? '1' : '0';
+  return String(v ?? '');
+}
+
+/** Valor exacto a poner para una variable con un valor inválido. undefined = no se puede adivinar. */
+function arreglo(i: z.core.$ZodIssue, env: Record<string, string | undefined>): string | undefined {
+  const nombre = String(i.path[0] ?? '');
+  const valor = env[nombre] ?? '';
+  if (!nombre) return undefined;
+  if (DONDE[nombre] && i.code === 'custom') return DONDE[nombre];
+  if (nombre === 'ADMIN_CLAVE' || nombre === 'WHATSAPP_VERIFY_TOKEN') return `poné ${nombre}=${claveNueva()}`;
+  if (SECRETAS.test(nombre)) return DONDE[nombre];
+  if (nombre === 'GRAPH_VERSION') {
+    const m = valor.match(/(\d+)(?:\.(\d+))?/);
+    return `poné GRAPH_VERSION=${m ? `v${m[1]}.${m[2] ?? '0'}` : defecto(nombre)}`;
+  }
+  if (nombre === 'ZONA_HORARIA') return `poné ZONA_HORARIA=${zonaParecida(valor)}`;
+  if (nombre === 'AGENTE_TELEFONO') {
+    const digitos = valor.replace(/\D/g, '');
+    return /^\d{8,15}$/.test(digitos)
+      ? `poné AGENTE_TELEFONO=${digitos}`
+      : 'poné el WhatsApp de la persona que atiende, solo números con código de país (ej. AGENTE_TELEFONO=5491122334455), o dejalo vacío.';
+  }
+  if (i.code === 'too_big' && typeof i.maximum !== 'undefined') {
+    return i.origin === 'string' ? `poné ${nombre}=${Array.from(valor).slice(0, Number(i.maximum)).join('').trim()}` : `poné ${nombre}=${i.maximum}`;
+  }
+  if (i.code === 'too_small' && typeof i.minimum !== 'undefined') return `poné ${nombre}=${i.minimum}`;
+  if (i.code === 'invalid_value' && Array.isArray(i.values)) {
+    const v = sinTildes(valor).trim().toLowerCase();
+    const opciones = i.values.map(String);
+    if (opciones.includes(v)) return `poné ${nombre}=${v}`;
+    if (opciones.includes('1')) return `poné ${nombre}=${['si', 'yes', 'true', 'verdadero', 's', 'y'].includes(v) ? '1' : '0'}`;
+    return `poné ${nombre}=${defecto(nombre)} (opciones: ${opciones.join(', ')})`;
+  }
+  if (i.code === 'invalid_type') {
+    const n = Number.parseFloat(valor.replace(',', '.'));
+    return `poné ${nombre}=${Number.isFinite(n) && n > 0 && String(n) !== valor ? n : defecto(nombre)}`;
+  }
+  return `poné ${nombre}=${defecto(nombre)}`;
+}
 
 export interface Limites {
   audio: number;
@@ -97,7 +191,10 @@ export function cargarConfig(env: Record<string, string | undefined> = process.e
   const limpio = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ''));
   const r = esquema.safeParse(limpio);
   if (!r.success) {
-    const detalle = r.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n');
+    const detalle = r.error.issues.map((i) => {
+      const a = i.message.includes('Arreglo:') ? undefined : arreglo(i, limpio);
+      return `- ${i.path.join('.')}: ${i.message}${a ? `. Arreglo: ${a}` : ''}`;
+    }).join('\n');
     throw new Error(`Configuración inválida:\n${detalle}`);
   }
   const c = r.data;

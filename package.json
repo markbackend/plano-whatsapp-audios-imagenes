@@ -14,6 +14,7 @@
     "start": "node --env-file-if-exists=.env src/servidor.ts",
     "dev": "node --watch --env-file-if-exists=.env src/servidor.ts",
     "demo": "node scripts/demo.ts",
+    "verificar": "node --env-file-if-exists=.env scripts/verificar.ts",
     "tipos": "tsc --noEmit",
     "test": "tsc --noEmit && node --test --test-concurrency=1 \"test/**/*.test.ts\""
   },

@@ -38,8 +38,13 @@ Qué aprendí:
     contesta reacciones ni abre un chat por ellas.
   - Cada cambio trae `value.metadata.phone_number_id`: el plano ignora los avisos de otros números del mismo WABA.
   - Desde el 12-nov-2025 Meta agrega de a poco un campo `url` en el aviso; no se puede contar con él.
-  - `from`/`wa_id` pueden faltar en algunos casos (Meta habla de `from_user_id`/`user_id`): el plano usa `from` y
-    si falta usa `from_user_id`, y descarta el mensaje si no hay ninguno.
+  - `from`/`wa_id` pueden faltar: un cliente con nombre de usuario que no compartió el teléfono llega solo con
+    `messages[].from_user_id` y `contacts[].user_id` = **BSUID** (ej. `US.13491208655302741918`: país ISO de 2
+    letras, punto, hasta 128 letras/números; el BSUID "padre" lleva `ENT.` adelante). El plano usa `from` y si
+    falta usa `from_user_id`. Para contestarle se manda `"recipient": "<BSUID>"` **sin** `to` (si van los dos, gana
+    el teléfono); disponible desde julio de 2026; todo menos plantillas de autenticación (error 131062). El panel
+    acepta teléfono o BSUID. Fuente (12-12-2026):
+    https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
 - **Webhook**: firma `X-Hub-Signature-256: sha256=<hex>` = HMAC-SHA256 del cuerpo crudo con el App Secret.
   Hay que responder 200; si no, Meta reintenta (la página de WhatsApp dice "hasta 7 días", la general de Graph
   dice 36 horas) y **puede mandar el mismo aviso más de una vez**. Avisos de hasta 3 MB, hasta 1000 cambios
@@ -110,7 +115,29 @@ Qué aprendí:
 - Proveedores detrás de interfaces (`Transcriptor`, `Analizador`, `ApiWhatsApp`) con versiones falsas para
   pruebas y demo sin internet.
 
-## 5. Lo que no pude confirmar
+## 5. Verificado el 12-12-2026 (primera conexión real)
+
+- Aviso de audio: `mime_type: "audio/ogg; codecs=opus"`, `sha256` en base64 (44 caracteres), `voice`, `url` en
+  `lookaside.fbsbx.com` (se libera de a poco). https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/audio
+- Medios: la URL vale 5 minutos, se baja con `Authorization: Bearer`; si la descarga da 404, pedir la URL de nuevo
+  (el plano ya lo hace); `phone_number_id` en el GET es opcional. Audio OGG solo con Opus.
+  https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media
+- Botones: `interactive.button_reply {id, title}`, `list_reply {id, title, description}`, `button {payload, text}`
+  de plantillas (payload = texto del botón) y `context.id`. https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/interactive
+- Códigos de error (190, 100, 10/200-299, 131030, 131047, 131026, 131052, 131053, 133010, 131031/368, 130429,
+  131056, 4, 80007, 131062): https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes.
+  Cada uno tiene su explicación y paso en `src/whatsapp/errores-meta.ts`. Un 400 con código 190 al pedir un
+  archivo ya no se confunde con "archivo vencido".
+- `GET /<PHONE_NUMBER_ID>`: `display_phone_number`, `verified_name`, `quality_rating`, `code_verification_status`;
+  `name_status` es beta (si Meta no lo acepta, `npm run verificar` repite sin él).
+  https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers
+- `debug_token`: la doc solo nombra token de app o de un desarrollador de la app; no confirma tokens de usuario del
+  sistema ni que `expires_at: 0` signifique "no vence". Por eso en verificar es AVISO, nunca FALTA si el número
+  respondió bien. https://developers.facebook.com/docs/graph-api/reference/debug_token
+- OpenAI transcripción: formatos `flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm`; Opus sigue sin nombrarse.
+  https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create
+
+## 6. Lo que no pude confirmar
 
 - Si OpenAI acepta el códec **Opus dentro de ogg** (el formato de las notas de voz). La doc lista `ogg` pero no
   nombra Opus. Hay que probarlo con una nota de voz real el primer día; si falla, convertir con ffmpeg o usar otro

@@ -52,3 +52,24 @@ solo `.env.example` vacío; las claves de las pruebas son textos de prueba).
 
 Sigue sin probar: Meta, OpenAI y Anthropic reales (no hay cuentas), nota de voz ogg/opus real con OpenAI, hosts de
 descarga reales, aviso al agente fuera de las 24 h.
+
+## Primera conexión real (12-12-2026)
+
+Objetivo: que el primer despliegue con un cliente real salga bien y rápido. Doc vigente releída (ver APRENDIZAJE §5).
+
+1. **BSUID** (bug): un cliente con nombre de usuario sin teléfono llegaba con `from_user_id`, pero la respuesta
+   salía con `"to": "US.123..."` (Meta pide `recipient`), el panel no abría ese chat (pedía teléfono) y el aviso al
+   agente mostraba `+US.123...`. Arreglado (`src/whatsapp/destinatario.ts`), pruebas en `test/bsuid.test.ts`.
+2. **Errores de Meta explicados** (`src/whatsapp/errores-meta.ts`): código, qué pasó y el paso exacto en el log y en
+   el 502 del panel. Bug: un token vencido (400 + 190) al pedir un archivo se tomaba como "archivo vencido" y al
+   cliente se le pedía reenviar, sin avisar del token. 130429/131056 en un 400 ahora se reintentan.
+3. **`npm run verificar`**: solo GET; variables, número, permisos y vencimiento del token, WABA y suscripción de la
+   app, modelos de OpenAI y Anthropic (si no existe, sugiere el id exacto de la lista). OK / FALTA / AVISO con
+   `Arreglo:`; código de salida 1 si falta algo; nunca muestra claves. Nueva variable opcional `WHATSAPP_WABA_ID`.
+4. **Config con el valor exacto**: cada error de `.env` termina en `Arreglo: poné VARIABLE=valor` (máximos,
+   mínimos, `GRAPH_VERSION=v28.0`, zona horaria parecida, teléfono solo con números, claves generadas al azar,
+   `MEDIA_HOSTS` sin `lookaside.fbsbx.com`, token con "Bearer ", Phone Number ID que es un teléfono).
+5. README: sección "PRIMERA VEZ CON EL CLIENTE".
+
+Pruebas: antes 97/97; después 142/142 (45 nuevas en `test/bsuid.test.ts`, `test/primera-vez.test.ts` y
+`test/verificar.test.ts`; las de BSUID, errores de Meta y config fallaban antes del cambio). Demo OK.

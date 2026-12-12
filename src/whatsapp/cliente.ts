@@ -1,6 +1,22 @@
 // Cliente de la Cloud API de WhatsApp: bajar archivos (2 pasos) y enviar textos.
 import { ErrorProceso } from '../errores.ts';
 import { errorDeRespuesta, pedir, type Fetch } from '../http.ts';
+import { campoDestino } from './destinatario.ts';
+import { explicarErrorMeta, leerErrorMeta } from './errores-meta.ts';
+
+/** Error de Meta con el código y la explicación en castellano (qué pasó + paso exacto) en el mensaje. */
+export async function errorDeMeta(r: Response, proveedor: string): Promise<ErrorProceso> {
+  const texto = await r.clone().text().catch(() => '');
+  const base = await errorDeRespuesta(r, proveedor);
+  const meta = leerErrorMeta(texto);
+  const x = explicarErrorMeta(meta?.codigo);
+  if (!x) return meta?.codigo !== undefined
+    ? new ErrorProceso(base.message, { transitorio: base.transitorio, esperaMs: base.esperaMs, codigoMeta: meta.codigo })
+    : base;
+  return new ErrorProceso(`${proveedor}: error ${x.codigo} de Meta. ${x.que} Arreglo: ${x.arreglo} (${base.message})`, {
+    transitorio: x.transitorio || base.transitorio, esperaMs: base.esperaMs, codigoMeta: x.codigo,
+  });
+}
 
 export interface ArchivoBajado {
   bytes: Buffer;
@@ -84,9 +100,12 @@ export class WhatsAppGraph implements ApiWhatsApp {
     const qs = new URLSearchParams({ phone_number_id: this.o.phoneNumberId });
     const r1 = await pedir(this.f, `${this.base}/${encodeURIComponent(mediaId)}?${qs}`, { headers: this.auth }, this.o.timeoutMs, 'Meta (media)');
     if (r1.status === 404 || r1.status === 400) {
+      // Un 400 también puede ser token vencido (190) o sin permiso: eso no es "archivo vencido" y hay que avisarlo.
+      const cod = leerErrorMeta(await r1.clone().text().catch(() => ''))?.codigo;
+      if (r1.status === 400 && cod !== undefined && cod !== 100) throw await errorDeMeta(r1, 'Meta (media)');
       throw new ErrorProceso(`Meta no encuentra el archivo ${mediaId} (¿pasaron más de 7 días?)`, { transitorio: false, motivo: 'archivo_vencido' });
     }
-    if (!r1.ok) throw await errorDeRespuesta(r1, 'Meta (media)');
+    if (!r1.ok) throw await errorDeMeta(r1, 'Meta (media)');
     const info = (await r1.json()) as { url?: string; mime_type?: string; sha256?: string; file_size?: number | string };
     if (!info.url) throw new ErrorProceso('Meta no devolvió la URL del archivo', { transitorio: true });
 
@@ -113,7 +132,7 @@ export class WhatsAppGraph implements ApiWhatsApp {
       r2 = await pedir(this.f, url, { headers: this.auth, redirect: 'manual' }, this.o.timeoutMs, 'Meta (descarga)');
     }
     if (r2.status === 404) throw new ErrorProceso('La URL del archivo venció', { transitorio: true });
-    if (!r2.ok) throw await errorDeRespuesta(r2, 'Meta (descarga)');
+    if (!r2.ok) throw await errorDeMeta(r2, 'Meta (descarga)');
     const bytes = await leerConTope(r2, maxBytes);
     return { bytes, mime: (info.mime_type ?? r2.headers.get('content-type') ?? '').toLowerCase(), sha256: info.sha256 };
   }
@@ -122,7 +141,7 @@ export class WhatsAppGraph implements ApiWhatsApp {
     const cuerpo = {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: para,
+      ...campoDestino(para), // teléfono → to; BSUID → recipient (sin to)
       type: 'text',
       // Máximo 4096 caracteres; se corta por caracteres reales para no partir un emoji.
       text: { preview_url: false, body: Array.from(texto).slice(0, 4096).join('') },
@@ -132,7 +151,7 @@ export class WhatsAppGraph implements ApiWhatsApp {
       headers: { ...this.auth, 'Content-Type': 'application/json' },
       body: JSON.stringify(cuerpo),
     }, this.o.timeoutMs, 'Meta (enviar)');
-    if (!r.ok) throw await errorDeRespuesta(r, 'Meta (enviar)');
+    if (!r.ok) throw await errorDeMeta(r, 'Meta (enviar)');
     const json = (await r.json()) as { messages?: { id?: string }[] };
     return json.messages?.[0]?.id;
   }

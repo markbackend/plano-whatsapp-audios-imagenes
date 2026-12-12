@@ -9,6 +9,8 @@ import type { Logger } from './logger.ts';
 import { clasificar, contenidoCoincide, limitePara, mb, sha256Coincide } from './medios/politica.ts';
 import type { Entrante } from './whatsapp/avisos.ts';
 import type { ApiWhatsApp } from './whatsapp/cliente.ts';
+import { mostrar } from './whatsapp/destinatario.ts';
+import { explicarErrorMeta } from './whatsapp/errores-meta.ts';
 
 export type TipoEntendido = 'texto' | 'audio' | 'imagen' | 'pdf' | 'documento' | 'sticker' | 'reaccion' | 'no_soportado'
   | 'rechazado';
@@ -285,7 +287,7 @@ export class Asistente {
     if (!tel) return;
     const texto = [
       `Chat nuevo para atender (#${der.id})`,
-      `Cliente: ${e.nombre ? `${recortar(e.nombre, 40)} ` : ''}+${e.de}`,
+      `Cliente: ${e.nombre ? `${recortar(e.nombre, 40)} ` : ''}${mostrar(e.de)}`,
       `${this.hora(e.fecha)} - ${recortar(en.linea, 900)}`,
     ].join('\n');
     try {
@@ -312,7 +314,10 @@ export class Asistente {
       await whatsapp.enviarTexto(telefono, texto);
     } catch (err) {
       this.d.log.warn('no se pudo enviar la respuesta del agente', { telefono, error: err });
-      throw new ErrorApi(502, 'WHATSAPP_RECHAZO', 'WhatsApp no aceptó el mensaje. Si pasaron más de 24 h desde el último mensaje del cliente, hace falta una plantilla aprobada.');
+      const x = err instanceof ErrorProceso ? explicarErrorMeta(err.codigoMeta) : undefined;
+      throw new ErrorApi(502, 'WHATSAPP_RECHAZO', x
+        ? `WhatsApp no aceptó el mensaje (error ${x.codigo}). ${x.que} Arreglo: ${x.arreglo}`
+        : 'WhatsApp no aceptó el mensaje. Si pasaron más de 24 h desde el último mensaje del cliente, hace falta una plantilla aprobada.');
     }
     const der = almacen.pendienteDe(telefono);
     almacen.guardarMensaje({

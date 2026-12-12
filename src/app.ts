@@ -11,6 +11,7 @@ import type { Logger } from './logger.ts';
 import { clasificar, extension, limitePara, mimeBase } from './medios/politica.ts';
 import { leerMensajes } from './whatsapp/avisos.ts';
 import type { ApiWhatsApp } from './whatsapp/cliente.ts';
+import { esDestinatarioValido } from './whatsapp/destinatario.ts';
 import { firmaValida } from './whatsapp/firma.ts';
 
 export interface DepsApp {
@@ -23,7 +24,8 @@ export interface DepsApp {
   proveedores: { transcripcion: string; vision: string };
 }
 
-const TELEFONO = z.string().regex(/^\d{6,20}$/, 'Teléfono inválido (solo números, con código de país)');
+// Teléfono (solo números, con código de país) o BSUID (US.1234..., si el cliente no comparte el teléfono).
+const TELEFONO = z.string().refine(esDestinatarioValido, 'Teléfono inválido (solo números, con código de país) o BSUID inválido (ej. US.13491208655302741918)');
 const ID_ARCHIVO = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/);
 const esquemaRespuesta = z.object({
   texto: z.string().trim().min(1).max(4096),
