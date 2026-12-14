@@ -20,7 +20,9 @@ export type MotivoRechazo =
   | 'archivo_vencido'
   | 'integridad'
   | 'proveedor'
-  | 'tope_diario';
+  | 'tope_diario'
+  | 'formato_no_soportado' // se detectó por contenido, pero la IA no lo lee (audio AAC suelto o AMR)
+  | 'dimensiones'; // imagen de más de 8000 px de lado (límite de Claude)
 
 /** Error de un proveedor externo o del archivo. `transitorio` = vale la pena reintentar. */
 export class ErrorProceso extends Error {

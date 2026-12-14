@@ -73,3 +73,22 @@ Objetivo: que el primer despliegue con un cliente real salga bien y rápido. Doc
 
 Pruebas: antes 97/97; después 142/142 (45 nuevas en `test/bsuid.test.ts`, `test/primera-vez.test.ts` y
 `test/verificar.test.ts`; las de BSUID, errores de Meta y config fallaban antes del cambio). Demo OK.
+
+## Formatos de audio e imagen con archivos reales (14-12-2026)
+
+Doc vigente de Meta (tabla de medios), OpenAI (speech-to-text y referencia) y Claude (vision) releída; URLs en
+ESTADO.json. Archivos reales mínimos en `test/fixtures/` armados con Node puro (`scripts/generar-fixtures.ts`, sin
+ffmpeg ni paquetes nuevos) y abiertos con los decodificadores de Windows.
+
+1. **Detección por contenido** (`detectarTipo` en `src/medios/politica.ts`): ogg (Opus/Vorbis), m4a/3gp (códec de
+   la caja stsd), mp3 (con y sin ID3), AAC ADTS, AMR/AMR-WB, wav, flac, webm, jpeg/png/gif/webp con tamaño en px y
+   animación. Bug: un AAC suelto pasaba como MP3.
+2. **OpenAI**: nombre y tipo según el contenido (`formatoParaOpenAI`); AAC suelto, AMR y 3GP con AMR se rechazan
+   sin llamar a la API ("No puedo escuchar ese formato de audio..."); más de 25 MB, `muy_grande`. Un M4A declarado
+   `audio/mpeg` ahora se transcribe (antes se rechazaba).
+3. **Claude**: `media_type` según el contenido (`tipoImagenParaClaude`), más de 8000 px → mensaje claro con el
+   máximo; más de 10 MB en base64 → `muy_grande`. Motivos nuevos: `formato_no_soportado` y `dimensiones`.
+4. Los falsos hacen los mismos controles que los proveedores reales (la demo y las pruebas ven lo mismo).
+
+Pruebas: antes 142/142; después 185/185 (43 nuevas en `test/formatos.test.ts`). Demo OK. Config sin cambios.
+

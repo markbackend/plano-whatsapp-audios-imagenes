@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { ErrorProceso } from '../errores.ts';
 import { errorDeRespuesta, pedir, type Fetch } from '../http.ts';
-import { mimeBase } from '../medios/politica.ts';
+import { detectarTipo, IMAGEN_CLAUDE, mimeBase } from '../medios/politica.ts';
 
 export const TIPOS_ARCHIVO = ['comprobante_pago', 'factura', 'presupuesto', 'receta', 'documento_identidad',
   'foto_producto', 'foto_problema', 'captura_pantalla', 'otro'] as const;
@@ -62,6 +62,24 @@ export function promptSistema(negocio: string): string {
   ].join('\n');
 }
 
+/** media_type con que la imagen viaja a Claude, según el contenido real (una foto PNG declarada "image/jpeg" no
+ *  viaja como JPEG). Lo que Claude no acepta (formato, más de 8000 px de lado, más de 10 MB en base64) sale como
+ *  error permanente con su motivo. De un GIF o WebP animado Claude usa solo el primer cuadro. */
+export function tipoImagenParaClaude(bytes: Buffer, mime: string): string {
+  const real = detectarTipo(bytes);
+  const tipo = real?.clase === 'imagen' ? real.mime : mimeBase(mime);
+  if (!IMAGEN_CLAUDE.formatos.has(tipo)) {
+    throw new ErrorProceso(`Claude no acepta imágenes ${tipo} (acepta JPEG, PNG, GIF y WebP)`, { transitorio: false, motivo: 'contenido_no_coincide' });
+  }
+  if ((real?.ancho ?? 0) > IMAGEN_CLAUDE.maxLado || (real?.alto ?? 0) > IMAGEN_CLAUDE.maxLado) {
+    throw new ErrorProceso(`Imagen de ${real?.ancho}x${real?.alto} px: Claude acepta hasta 8000 x 8000`, { transitorio: false, motivo: 'dimensiones' });
+  }
+  if (Math.ceil(bytes.length / 3) * 4 > IMAGEN_CLAUDE.maxBase64) {
+    throw new ErrorProceso('La imagen pasa los 10 MB en base64 (límite de Claude por imagen)', { transitorio: false, motivo: 'muy_grande' });
+  }
+  return tipo;
+}
+
 export interface OpcionesClaude {
   apiKey: string;
   modelo: string;
@@ -104,8 +122,9 @@ export class AnalizadorClaude implements Analizador {
     return parsearAnalisis(texto);
   }
 
-  analizarImagen({ bytes, mime, leyenda }: { bytes: Buffer; mime: string; leyenda?: string }): Promise<Analisis> {
-    const bloque = { type: 'image', source: { type: 'base64', media_type: mimeBase(mime), data: bytes.toString('base64') } };
+  async analizarImagen({ bytes, mime, leyenda }: { bytes: Buffer; mime: string; leyenda?: string }): Promise<Analisis> {
+    const tipo = tipoImagenParaClaude(bytes, mime);
+    const bloque = { type: 'image', source: { type: 'base64', media_type: tipo, data: bytes.toString('base64') } };
     return this.preguntar(bloque, indicacion('una foto', leyenda));
   }
 

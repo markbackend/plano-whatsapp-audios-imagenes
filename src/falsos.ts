@@ -2,8 +2,8 @@
 // Convención para pruebas y demo: si el archivo contiene "TEXTO:<algo>", el falso "entiende" <algo>.
 import { createHash } from 'node:crypto';
 import { ErrorProceso } from './errores.ts';
-import type { Analisis, Analizador } from './ia/analizador.ts';
-import type { Transcriptor } from './ia/transcriptor.ts';
+import { tipoImagenParaClaude, type Analisis, type Analizador } from './ia/analizador.ts';
+import { formatoParaOpenAI, type Transcriptor } from './ia/transcriptor.ts';
 import { mb } from './medios/politica.ts';
 import type { ApiWhatsApp, ArchivoBajado } from './whatsapp/cliente.ts';
 
@@ -69,7 +69,11 @@ export class WhatsAppFalso extends ConFallas implements ApiWhatsApp {
 
 export class TranscriptorFalso extends ConFallas implements Transcriptor {
   readonly nombre = 'falso';
-  async transcribir({ bytes }: { bytes: Buffer; mime: string }): Promise<{ texto: string }> {
+  /** Formato con que se habría mandado a OpenAI (para las pruebas). */
+  ultimoFormato?: { extension: string; mime: string };
+  async transcribir({ bytes, mime }: { bytes: Buffer; mime: string }): Promise<{ texto: string }> {
+    // Mismos controles que el proveedor real: lo que OpenAI no acepta tampoco pasa en modo falso.
+    this.ultimoFormato = formatoParaOpenAI(bytes, mime);
     this.antes();
     return { texto: textoEmbebido(bytes) ?? `(audio de ${mb(bytes.length)} sin texto de prueba)` };
   }
@@ -89,7 +93,10 @@ export class AnalizadorFalso extends ConFallas implements Analizador {
     return { descripcion: texto || `${que} de ${mb(bytes.length)} (IA falsa: sin texto de prueba)`, tipo, datos };
   }
 
-  async analizarImagen({ bytes }: { bytes: Buffer; mime: string; leyenda?: string }): Promise<Analisis> {
+  /** media_type con que se habría mandado a Claude (para las pruebas). */
+  ultimoTipo?: string;
+  async analizarImagen({ bytes, mime }: { bytes: Buffer; mime: string; leyenda?: string }): Promise<Analisis> {
+    this.ultimoTipo = tipoImagenParaClaude(bytes, mime);
     this.antes();
     return this.analizar(bytes, 'Imagen');
   }

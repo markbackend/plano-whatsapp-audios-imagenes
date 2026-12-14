@@ -1,11 +1,12 @@
 {
   "estado": "listo",
-  "pruebas": "142 pasan, 0 fallan (12-12-2026; antes 97). npm run demo OK.",
+  "pruebas": "185 pasan, 0 fallan (14-12-2026; antes 142). 43 nuevas con archivos reales en test/fixtures. npm run demo OK.",
   "revisado": "2026-11-27: revisión independiente con instalación limpia (git clone + npm ci), 8 bugs arreglados con prueba previa, documentación de Meta, OpenAI y Anthropic verificada de nuevo",
   "resumen": "Asistente de WhatsApp (Cloud API de Meta) en Node 24 + TypeScript + Express 5: webhook con firma HMAC que encola en SQLite y responde 200 al instante (solo para el phone_number_id configurado; ignora al agente); cola con dedupe, reintentos con espera creciente y Retry-After, orden por cliente, recuperación tras reinicio y limpieza; descarga de archivos en dos pasos con lista blanca de hosts, límites de tamaño, MIME, números mágicos y sha256; transcripción de audios (OpenAI) y visión de fotos y PDF (Claude) detrás de interfaces con versiones falsas; tope diario de archivos por cliente; respuesta al cliente con lo entendido, derivación a una persona con resumen (hora real del mensaje) y aviso por WhatsApp; stickers y reacciones no abren chats; API de panel con clave. 'npm run demo' recorre todo sin internet en menos de 1 s.",
   "pendiente": [
     "No se probó contra Meta, OpenAI ni Anthropic reales (no hay cuentas ni claves): solo con falsos y fetch falsos que imitan las respuestas documentadas. npm run verificar tampoco corrió contra la API real.",
-    "Confirmar con una nota de voz real que OpenAI acepta ogg/opus (la doc lista ogg pero no nombra Opus; releído 12-12-2026).",
+    "Confirmar con una nota de voz real que OpenAI acepta ogg/opus: la doc lista ogg pero no nombra Opus (releído 14-12-2026 en referencia y guía). Meta confirma que sus notas de voz son Opus mono. Si OpenAI la rechaza, convertir a m4a/mp3 con ffmpeg (no incluido).",
+    "Audios AAC sueltos (audio/aac) y AMR: WhatsApp los acepta pero OpenAI no; el plano pide nota de voz y deriva. Convertirlos necesita ffmpeg en el servidor (cotizar aparte).",
     "Confirmar con un archivo real que la URL cae en MEDIA_HOSTS y el sha256 (la doc lo muestra en base64; se aceptan base64 y hex).",
     "Envío a BSUID con 'recipient' implementado según la doc, sin probar con un usuario real con nombre de usuario.",
     "debug_token con token de usuario del sistema: la doc no lo confirma; verificar lo trata como AVISO si falla.",
@@ -14,7 +15,7 @@
     "Un solo proceso: para varios servidores hay que pasar la cola a Redis/BullMQ o PostgreSQL."
   ],
   "verificado": {
-    "fecha": "2026-12-12",
+    "fecha": "2026-12-14",
     "fuentes": [
       "https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids",
       "https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples",
@@ -24,9 +25,12 @@
       "https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers",
       "https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes",
       "https://developers.facebook.com/docs/graph-api/reference/debug_token",
-      "https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create"
+      "https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create",
+      "https://developers.openai.com/api/docs/guides/speech-to-text",
+      "https://platform.claude.com/docs/en/build-with-claude/vision"
     ],
-    "resultado": "BSUID: se contesta con 'recipient' sin 'to' (corregido: antes mandaba 'to' con el BSUID). Webhook de audio: mime 'audio/ogg; codecs=opus', sha256 en base64, url en lookaside.fbsbx.com (coincide con el plano). Medios: URL de 5 min, 404 = pedir de nuevo (coincide). Botones e interactivos: coinciden. Códigos de error: explicados en src/whatsapp/errores-meta.ts. OpenAI: lista ogg, no nombra Opus (sigue sin confirmar)."
+    "resultado": "Meta (tabla de medios): audio aac, amr, mpeg, mp4 (.m4a) y ogg solo Opus mono, 16 MB al mandar; entrantes hasta 100 MB; imagen jpeg/png 5 MB; sticker webp 100 KB / 500 KB animado. OpenAI: 25 MB; flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm; recomendado gpt-transcribe; no nombra Opus, AAC ni AMR (decide por la extensión). Claude: jpeg, png, gif, webp; 10 MB en base64 por imagen; 8000x8000 px; animaciones = primer cuadro. Diferencias arregladas con prueba: AAC suelto pasaba como MP3; aac/amr se mandaban a OpenAI con extensión no soportada; M4A declarado audio/mpeg se rechazaba; a Claude iba el media_type declarado y no el real; imágenes de más de 8000 px. Archivos reales en test/fixtures (Node puro, sin ffmpeg), abiertos con WIC y Media Foundation de Windows."
   },
-  "primera_vez": "npm run verificar (solo GET): variables, número, permisos y vencimiento del token, suscripción de la app a la WABA y modelos de IA, con 'Arreglo:' exacto. Config inválida frena el arranque con 'Arreglo: poné VARIABLE=valor'. README: PRIMERA VEZ CON EL CLIENTE."
+  "primera_vez": "npm run verificar (solo GET): variables, número, permisos y vencimiento del token, suscripción de la app a la WABA y modelos de IA, con 'Arreglo:' exacto. Config inválida frena el arranque con 'Arreglo: poné VARIABLE=valor'. README: PRIMERA VEZ CON EL CLIENTE.",
+  "estimacion": "78 %: formatos de Meta, OpenAI y Claude confirmados en la doc y probados con archivos reales (no contra las APIs). No llega a 80 porque la doc de OpenAI sigue sin nombrar Opus dentro de ogg (el formato de las notas de voz): se confirma con la primera nota de voz real contra OpenAI."
 }

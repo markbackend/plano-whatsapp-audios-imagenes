@@ -49,6 +49,8 @@ const esquema = z
     VISION_MODELO: z.string().default('claude-haiku-5-5'),
     VISION_MAX_TOKENS: z.coerce.number().int().min(100).max(4000).default(800),
 
+    // Topes por debajo de los proveedores (doc 14-12-2026): Meta manda audios e imágenes de hasta 16 y 5 MB
+    // (recibe hasta 100 MB como documento), OpenAI transcribe hasta 25 MB y Claude lee imágenes de hasta 10 MB en base64.
     MAX_MB_AUDIO: z.coerce.number().positive().max(16).default(16),
     MAX_MB_IMAGEN: z.coerce.number().positive().max(5).default(5),
     // Claude acepta pedidos de hasta 128 MB y el PDF viaja en base64 (+33%): 90 MB es el máximo seguro.

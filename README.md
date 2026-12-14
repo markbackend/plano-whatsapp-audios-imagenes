@@ -25,8 +25,9 @@ Node.js 24 + TypeScript + Express 5, SQLite (incluido en Node) y solo dos depend
 
 | Llega | Qué hace |
 |---|---|
-| Nota de voz o audio (ogg/opus, mp3, m4a, aac, amr) | Lo baja de Meta, lo transcribe, responde "Escuché tu audio: «...»" |
-| Foto (jpg, png, webp) o foto mandada como documento | La describe con Claude y extrae datos; responde lo que vio y los datos leídos |
+| Nota de voz o audio (ogg/opus, mp3, m4a, wav) | Lo baja de Meta, mira qué es por el contenido, lo transcribe, responde "Escuché tu audio: «...»" |
+| Audio AAC suelto o AMR (WhatsApp los acepta, OpenAI no) | Pide una nota de voz o que lo escriba, y deriva a una persona |
+| Foto (jpg, png, webp; gif como documento) o foto mandada como documento | La describe con Claude y extrae datos; responde lo que vio y los datos leídos. Más de 8000 px de lado: pide una foto común |
 | PDF | Lo lee con Claude (texto y páginas como imagen); responde un resumen y los datos |
 | Word, Excel, PowerPoint, txt | No se descarga: avisa que una persona lo revisa |
 | Texto | Acuse de recibo la primera vez (configurable) y al resumen |
@@ -84,14 +85,15 @@ src/
   config.ts            variables de entorno validadas con zod
   http.ts              timeout, Retry-After, qué errores se reintentan
   whatsapp/            firma HMAC, lectura de avisos, cliente de la Graph API (bajar archivos, enviar)
-  medios/politica.ts   tipos permitidos, límites, números mágicos, sha256
+  medios/politica.ts   tipos permitidos, límites, detección del tipo real por contenido, sha256
   ia/transcriptor.ts   interfaz Transcriptor + OpenAI
   ia/analizador.ts     interfaz Analizador + Claude (imagen y PDF, JSON validado)
   falsos.ts            WhatsApp, transcriptor y analizador falsos (pruebas y demo)
 scripts/demo.ts        recorrido completo sin internet
   verificar.ts         primera conexión real: revisa el .env con pedidos GET a Meta, OpenAI y Anthropic
 scripts/verificar.ts   npm run verificar
-test/                  142 pruebas con node:test
+scripts/generar-fixtures.ts  arma los archivos reales de test/fixtures (Node puro, sin ffmpeg)
+test/                  185 pruebas con node:test (fixtures/: ogg/opus, m4a, 3gp, mp3, aac, amr, wav, jpg, png, gif, webp)
 APRENDIZAJE.md         lo investigado en la documentación oficial, límites, trampas y fuentes
 ```
 
@@ -101,7 +103,7 @@ Requiere Node.js 24 o más nuevo (ejecuta TypeScript directo, sin compilar).
 
 ```bash
 npm ci
-npm test        # chequeo de tipos (tsc) + 142 pruebas
+npm test        # chequeo de tipos (tsc) + 185 pruebas
 npm run demo    # nota de voz, comprobante, PDF, archivos inválidos, duplicado, firma falsa y el panel
 ```
 
@@ -167,6 +169,31 @@ cola a Redis/BullMQ o PostgreSQL (no incluido).
   página**. `MAX_MB_PDF` limita el tamaño (máximo 90: Claude acepta pedidos de hasta 128 MB y el PDF va en base64)
   y `MAX_ARCHIVOS_DIA` la cantidad por cliente; con `claude-haiku-5-5` (el más barato) el costo por archivo es bajo.
 
+## Formatos de audio e imagen (doc oficial, 14-12-2026)
+
+El plano decide por el **contenido** del archivo (cabeceras y estructura), no por el `mime_type` que manda Meta:
+un audio declarado `audio/mpeg` que en realidad es M4A se manda como M4A; un `.exe` con nombre de foto no pasa.
+
+| Formato | WhatsApp lo manda como | OpenAI (`audio/transcriptions`) | Qué hace el plano |
+|---|---|---|---|
+| Nota de voz | `audio/ogg; codecs=opus`, mono | lista `ogg` (no nombra Opus) | `audio.ogg` |
+| Audio de iPhone / archivo reenviado | `audio/mp4` (.m4a, AAC adentro) | `m4a` sí | `audio.m4a` |
+| MP3 | `audio/mpeg` | `mp3` sí | `audio.mp3` |
+| AAC suelto (ADTS) | `audio/aac` | no está en la lista | pide nota de voz y deriva |
+| AMR / 3GP con AMR (Android viejo) | `audio/amr` | no está en la lista | pide nota de voz y deriva |
+
+Tamaños: Meta manda audios de hasta 16 MB e imágenes de hasta 5 MB (como documento, hasta 100 MB); OpenAI
+transcribe hasta 25 MB; Claude lee JPEG, PNG, GIF y WebP de hasta 10 MB en base64 y 8000 x 8000 px (de un WebP o
+GIF animado usa el primer cuadro). Los stickers (WebP, 100 KB estático / 500 KB animado) no se bajan ni van a la IA.
+`MAX_MB_AUDIO` (máx. 16) y `MAX_MB_IMAGEN` (máx. 5) quedan por debajo de esos topes. **No hace falta ffmpeg**: lo
+que OpenAI no acepta se rechaza con un mensaje claro en vez de convertirlo. Si un cliente recibe muchos AAC/AMR,
+cotizar aparte la conversión con ffmpeg (instalarlo en el servidor y convertir a m4a antes de `transcribir`).
+
+Los archivos de `test/fixtures/` son reales y chicos (menos de 3 KB): los arma `node scripts/generar-fixtures.ts`
+siguiendo cada especificación (páginas Ogg con CRC, cajas MP4, cuadros MP3/ADTS/AMR, PNG con zlib, JPEG baseline,
+WebP VP8L y animado). Las imágenes las abrieron los decodificadores de Windows (WIC); MP3 y WAV, Windows Media
+Foundation (duración correcta); M4A, AAC y 3GP abrieron sin error. Ogg/Opus y AMR se validan por estructura.
+
 ## Qué no se probó con cuentas reales
 
 Todo está probado con falsos que imitan los formatos de la documentación oficial (ver `APRENDIZAJE.md`), **no**
@@ -176,7 +203,10 @@ ejemplo en `lookaside.fbsbx.com`; los clientes con nombre de usuario pueden lleg
 (BSUID) y se les contesta con `recipient` (implementado). Para el primer cliente, probar el día 1:
 
 - Una nota de voz real de WhatsApp (ogg/opus) con OpenAI: la doc de OpenAI lista `ogg` pero no nombra el códec
-  Opus. Si falla, el log muestra el 400 de OpenAI; la salida es convertir a mp3 con ffmpeg antes de transcribir.
+  Opus (releído 14-12-2026; Meta sí confirma que sus notas de voz son Opus mono). El plano manda `audio.ogg` con
+  `audio/ogg` (probado con una nota de voz Ogg/Opus real armada a mano, contra un fetch falso). Si OpenAI devuelve
+  400, el log lo muestra y el cliente recibe "una persona lo va a revisar"; la salida es convertir a m4a o mp3 con
+  ffmpeg antes de transcribir.
 - El `sha256` real: la doc de webhooks lo muestra en base64 (se aceptan base64 y hex). Si igual todas las
   descargas fallan por integridad, poner `VERIFICAR_SHA256=0` y avisar.
 - Que las URL de descarga reales caigan en `MEDIA_HOSTS` (la doc muestra `lookaside.fbsbx.com`; se agregaron

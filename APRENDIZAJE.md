@@ -72,7 +72,11 @@ Qué aprendí:
   Con `gpt-transcribe` el idioma va en `languages` (no mandar `language` a la vez); el plano no fuerza idioma.
 - **Hasta 25 MB por archivo.** Formatos: flac, mp3, mp4, mpeg, mpga, m4a, **ogg**, wav, webm. Recomiendan mandar
   un nombre de archivo con extensión y el tipo correcto: el plano manda `audio.ogg`, `audio.mp3`, etc.
-- Como WhatsApp corta los audios en 16 MB, nunca se llega al límite de 25 MB de OpenAI.
+- OpenAI decide el formato por la **extensión** del nombre: el plano la saca del contenido real (`audio.m4a` aunque
+  Meta diga `audio/mpeg`). **AAC suelto (`audio/aac`, ADTS) y AMR (`audio/amr`, y 3GP con AMR) no están en la
+  lista**: WhatsApp los acepta pero OpenAI no; el plano los rechaza con un mensaje claro (14-12-2026).
+- Meta: 16 MB es el tope para *mandar* audios; los entrantes pueden llegar hasta 100 MB (error 131052 si pasan).
+  `MAX_MB_AUDIO` (máx. 16) queda por debajo de los 25 MB de OpenAI; el transcriptor igual frena lo de más de 25 MB.
 
 ## 3. Visión y PDF (Claude, Messages API)
 
@@ -140,9 +144,28 @@ Qué aprendí:
 ## 6. Lo que no pude confirmar
 
 - Si OpenAI acepta el códec **Opus dentro de ogg** (el formato de las notas de voz). La doc lista `ogg` pero no
-  nombra Opus. Hay que probarlo con una nota de voz real el primer día; si falla, convertir con ffmpeg o usar otro
+  nombra Opus (releído 14-12-2026 en la referencia y en la guía speech-to-text). Hay que probarlo con una nota de voz real el primer día; si falla, convertir con ffmpeg o usar otro
   proveedor (la interfaz `Transcriptor` lo permite).
 - Límites de pedidos por minuto de OpenAI y la lista de errores reintentables (la página de errores no la leí).
 - El tiempo máximo exacto que espera Meta la respuesta del webhook (no figura en segundos).
 - No probé nada contra las APIs reales (no hay cuentas ni claves en este plano): todo se probó con falsos que imitan
   los formatos documentados arriba.
+
+## 7. Formatos con archivos reales (14-12-2026)
+
+- Meta (tabla "Supported media types", https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media):
+  audio `audio/aac`, `audio/amr`, `audio/mpeg`, `audio/mp4` (.m4a), `audio/ogg` "OPUS codecs only; base audio/ogg not
+  supported; mono input only", 16 MB cada uno; imagen JPEG/PNG 5 MB (WebP estático se pasa a JPEG; animado, rechazado;
+  máx. 4096 px al mandar); sticker WebP 100 KB estático / 500 KB animado; entrantes hasta 100 MB.
+- OpenAI (https://developers.openai.com/api/docs/guides/speech-to-text y la referencia de create): 25 MB; flac, mp3,
+  mp4, mpeg, mpga, m4a, ogg, wav, webm; modelo recomendado `gpt-transcribe`. No nombra Opus, AAC ni AMR.
+- Claude (https://platform.claude.com/docs/en/build-with-claude/vision): JPEG, PNG, GIF, WebP; 10 MB en base64 por
+  imagen en la API de Claude (5 MB en Bedrock); 8000 x 8000 px (más estricto con más de 20 imágenes por pedido); de
+  las animaciones usa el primer cuadro; pedido de hasta 128 MB.
+- Diferencias que había en el plano: (1) un AAC suelto pasaba como MP3 (el control de bytes no separaba la capa);
+  (2) `audio/aac` y `audio/amr` se mandaban como `audio.aac`/`audio.amr`, que OpenAI no lista; (3) un M4A declarado
+  `audio/mpeg` se rechazaba; (4) a Claude iba el `media_type` declarado aunque el archivo fuera otro; (5) una imagen
+  de más de 8000 px llegaba a Claude y volvía como error genérico. Todo arreglado con prueba (`test/formatos.test.ts`).
+- Sin ffmpeg: los archivos de prueba se arman con Node puro (`scripts/generar-fixtures.ts`) y se abrieron con los
+  decodificadores de Windows (imágenes con WIC; MP3/WAV con Media Foundation).
+

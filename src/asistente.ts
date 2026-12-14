@@ -6,7 +6,7 @@ import { ErrorApi, ErrorProceso, type MotivoRechazo } from './errores.ts';
 import type { Analisis, Analizador } from './ia/analizador.ts';
 import type { Transcriptor } from './ia/transcriptor.ts';
 import type { Logger } from './logger.ts';
-import { clasificar, contenidoCoincide, limitePara, mb, sha256Coincide } from './medios/politica.ts';
+import { clasificar, IMAGEN_CLAUDE, limitePara, mb, sha256Coincide, tipoSegunContenido } from './medios/politica.ts';
 import type { Entrante } from './whatsapp/avisos.ts';
 import type { ApiWhatsApp } from './whatsapp/cliente.ts';
 import { mostrar } from './whatsapp/destinatario.ts';
@@ -132,7 +132,10 @@ export class Asistente {
 
     try {
       const bajado = await this.d.whatsapp.bajarArchivo(a.id, limitePara(clase, this.d.config.limites));
-      if (!contenidoCoincide(a.mime, bajado.bytes)) {
+      // Se mira el contenido, no solo el MIME: un audio declarado mp3 que es m4a se manda como m4a; un .exe con
+      // nombre de foto no pasa.
+      const real = tipoSegunContenido(clase, bajado.bytes);
+      if (!real) {
         throw new ErrorProceso('El contenido no coincide con el tipo declarado', { transitorio: false, motivo: 'contenido_no_coincide' });
       }
       if (this.d.config.VERIFICAR_SHA256 && !sha256Coincide(bajado.bytes, a.sha256 ?? bajado.sha256)) {
@@ -140,7 +143,7 @@ export class Asistente {
       }
 
       if (clase === 'audio') {
-        const { texto } = await this.d.transcriptor.transcribir({ bytes: bajado.bytes, mime: a.mime });
+        const { texto } = await this.d.transcriptor.transcribir({ bytes: bajado.bytes, mime: real.mime });
         const etiqueta = a.notaDeVoz ? 'Nota de voz' : 'Audio';
         if (!texto.trim()) {
           return {
@@ -158,7 +161,7 @@ export class Asistente {
       }
 
       const analisis: Analisis = clase === 'imagen'
-        ? await this.d.analizador.analizarImagen({ bytes: bajado.bytes, mime: a.mime, leyenda: a.leyenda })
+        ? await this.d.analizador.analizarImagen({ bytes: bajado.bytes, mime: real.mime, leyenda: a.leyenda })
         : await this.d.analizador.analizarPdf({ bytes: bajado.bytes, nombre: a.nombre, leyenda: a.leyenda });
       const datos = datosEnTexto(analisis.datos, 8);
       const datosCortos = datosEnTexto(analisis.datos);
@@ -207,6 +210,11 @@ export class Asistente {
       integridad: `No pude bajar ${ese} ${que} complet${o}. ¿Me ${lo} podés volver a mandar?`,
       proveedor: `Tuve un problema para procesar tu ${que}. Una persona del equipo ${lo} va a revisar.`,
       tope_diario: `Recibí tu ${que}. Una persona del equipo ${lo} va a revisar.`,
+      formato_no_soportado: clase === 'audio'
+        ? 'No puedo escuchar ese formato de audio. ¿Me mandás una nota de voz (manteniendo apretado el micrófono) o me escribís lo que necesitás?'
+        : `No puedo abrir ${ese} ${que}. ¿Me ${lo} podés mandar como foto, PDF o audio?`,
+      dimensiones: `${el} ${que} es demasiado grande en píxeles para procesar${lo} (máximo ${IMAGEN_CLAUDE.maxLado} x ${IMAGEN_CLAUDE.maxLado}). `
+        + `¿Me ${lo} podés mandar como foto común o una captura?`,
     };
     return {
       tipo: 'rechazado',
